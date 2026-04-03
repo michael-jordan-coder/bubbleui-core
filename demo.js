@@ -7,6 +7,9 @@ class BubbleUIDemo {
     constructor() {
         this.isInstalled = true;
         this.cardCount = 4;
+        this._resizeState = new WeakMap();
+        this._resizeQueue = new Map();
+        this._resizeRaf = null;
         this.init();
     }
 
@@ -83,13 +86,11 @@ class BubbleUIDemo {
     initializeResponsiveLayout() {
         const bubbleFrames = document.querySelectorAll('bubble-frame');
         bubbleFrames.forEach(bubbleFrame => {
-            // Add responsive behavior
-            bubbleFrame.style.transition = 'all 0.3s ease';
+            this.setStyleIfChanged(bubbleFrame, 'transition', 'all 0.3s ease');
             
-            // Add resize observer for responsive behavior
             const resizeObserver = new ResizeObserver(entries => {
                 entries.forEach(entry => {
-                    this.handleResize(entry);
+                    this.queueResize(entry);
                 });
             });
             
@@ -97,50 +98,80 @@ class BubbleUIDemo {
         });
     }
 
-    handleResize(entry) {
-        const { width } = entry.contentRect;
-        const bubbleFrame = entry.target;
+    queueResize(entry) {
+        this._resizeQueue.set(entry.target, entry.contentRect.width);
+        if (this._resizeRaf) return;
+        this._resizeRaf = requestAnimationFrame(() => {
+            for (const [bubbleFrame, width] of this._resizeQueue.entries()) {
+                this.handleResize(bubbleFrame, width);
+            }
+            this._resizeQueue.clear();
+            this._resizeRaf = null;
+        });
+    }
+
+    setStyleIfChanged(el, prop, value) {
+        if (el.style[prop] !== value) {
+            el.style[prop] = value;
+            return true;
+        }
+        return false;
+    }
+
+    handleResize(bubbleFrame, width) {
+        const nextState = {};
+        let didChange = false;
         
         // Different responsive behavior based on component type
         if (bubbleFrame.classList.contains('header-content')) {
             // Header: stack vertically on small screens
             if (width < 600) {
-                bubbleFrame.style.flexDirection = 'column';
-                bubbleFrame.style.gap = '1rem';
+                nextState.flexDirection = 'column';
+                nextState.gap = '1rem';
             } else {
-                bubbleFrame.style.flexDirection = 'row';
-                bubbleFrame.style.gap = '2rem';
+                nextState.flexDirection = 'row';
+                nextState.gap = '2rem';
             }
         } else if (bubbleFrame.classList.contains('hero-layout')) {
             // Hero: single column on mobile
             if (width < 768) {
-                bubbleFrame.style.gridTemplateColumns = '1fr';
-                bubbleFrame.style.gap = '2rem';
+                nextState.gridTemplateColumns = '1fr';
+                nextState.gap = '2rem';
             } else {
-                bubbleFrame.style.gridTemplateColumns = '1fr 1fr';
-                bubbleFrame.style.gap = '4rem';
+                nextState.gridTemplateColumns = '1fr 1fr';
+                nextState.gap = '4rem';
             }
         } else if (bubbleFrame.classList.contains('features-grid')) {
             // Features: responsive grid
             if (width < 600) {
-                bubbleFrame.style.gridTemplateColumns = '1fr';
+                nextState.gridTemplateColumns = '1fr';
             } else if (width < 900) {
-                bubbleFrame.style.gridTemplateColumns = 'repeat(2, 1fr)';
+                nextState.gridTemplateColumns = 'repeat(2, 1fr)';
             } else {
-                bubbleFrame.style.gridTemplateColumns = 'repeat(3, 1fr)';
+                nextState.gridTemplateColumns = 'repeat(3, 1fr)';
             }
         } else if (bubbleFrame.classList.contains('responsive-layout')) {
             // Demo cards: adaptive grid
             if (width < 400) {
-                bubbleFrame.style.gridTemplateColumns = '1fr';
+                nextState.gridTemplateColumns = '1fr';
             } else if (width < 600) {
-                bubbleFrame.style.gridTemplateColumns = 'repeat(2, 1fr)';
+                nextState.gridTemplateColumns = 'repeat(2, 1fr)';
             } else {
-                bubbleFrame.style.gridTemplateColumns = 'repeat(auto-fit, minmax(250px, 1fr))';
+                nextState.gridTemplateColumns = 'repeat(auto-fit, minmax(250px, 1fr))';
             }
         }
-        
-        console.log(`📱 Container resized to ${width}px, layout updated`);
+
+        const prevState = this._resizeState.get(bubbleFrame) || {};
+        for (const [key, value] of Object.entries(nextState)) {
+            if (prevState[key] !== value) {
+                didChange = this.setStyleIfChanged(bubbleFrame, key, value) || didChange;
+            }
+        }
+
+        this._resizeState.set(bubbleFrame, nextState);
+        if (didChange) {
+            console.log(`📱 Container resized to ${width}px, layout updated`);
+        }
     }
 
     setupEventListeners() {
